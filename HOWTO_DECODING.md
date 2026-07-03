@@ -2,8 +2,34 @@
 
 This document lists the practical decoding commands for CW Glyph.
 
-Current recommendation: use the checkpoint-free **beam/timing** decoder first.
-Use the CNN commands only for comparison or older glyph-classifier experiments.
+Current recommendation: use the checkpoint-free **beam/timing** decoder first,
+through the `cw-glyph` CLI. Use the CNN commands only for comparison or older
+glyph-classifier experiments.
+
+## 0. The `cw-glyph` CLI
+
+The packaged entry point covers the common cases without any script path:
+
+```bash
+uv run cw-glyph decode path/to/audio.wav      # offline decode, CER if sibling .txt
+uv run cw-glyph replay path/to/audio.wav      # same file through the streaming path
+uv run cw-glyph replay file.wav --compare-offline
+uv run cw-glyph live                          # real-time decode from the sound card
+uv run cw-glyph live --device blackhole      # e.g. WebSDR audio routed via BlackHole
+uv run cw-glyph devices                       # list audio inputs
+```
+
+`live` needs the `sounddevice` extra (`uv sync --extra live`, included in
+`--extra dev`). Signal knobs (`--center-hz`, `--threshold`, `--dot-dash-split`,
+`--allowed-class-preset`, ...) are shared across subcommands; streaming knobs
+(`--squelch-ratio`, `--tail-guard-s`, ...) apply to `replay` and `live`.
+
+Streaming vs offline on the labelled corpora (2026-07-03): g3ses and FAV22 are
+at parity, g6pz is *better* streamed (0.189 vs 0.244) because the carrier and
+unit adapt locally.
+
+Note: `torch` is now an optional extra (`uv sync --extra cnn`) — the beam/CLI
+path is numpy+scipy only.
 
 ## Setup
 
