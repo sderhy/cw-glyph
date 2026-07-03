@@ -346,12 +346,13 @@ options it carries, the CLI is the everyday form.
 
 ## 10. Current Corpus Baselines
 
-Recent local beam/timing measurements (offline | streaming replay, 2026-07-03):
+Recent local beam/timing measurements (offline | streaming replay, 2026-07-03,
+after `boundary_threshold=1.7` landed in `66b21c2`):
 
 ```text
-FAV22:  CER 0.009 | 0.009
-g3ses:  CER 0.120 | 0.120
-g6pz:   CER 0.244 | 0.189
+FAV22:  CER 0.009 | 0.010
+g3ses:  CER 0.086 | 0.087
+g6pz:   CER 0.251 | 0.183
 WebSDR: CER 0.263 (eval_websdr_beam.py with tracking) | 0.301 streamed
 ```
 
