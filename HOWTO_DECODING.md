@@ -6,27 +6,83 @@ Current recommendation: use the checkpoint-free **beam/timing** decoder first,
 through the `cw-glyph` CLI. Use the CNN commands only for comparison or older
 glyph-classifier experiments.
 
-## 0. The `cw-glyph` CLI
+## 0. The `cw-glyph` CLI (start here)
 
-The packaged entry point covers the common cases without any script path:
+The packaged entry point covers the common cases without any script path. It
+is installed by `uv sync` (see Setup below); for a machine-global install use
+`uv tool install .` from the repo root.
+
+### Decode one WAV file (offline, most accurate)
 
 ```bash
-uv run cw-glyph decode path/to/audio.wav      # offline decode, CER if sibling .txt
-uv run cw-glyph replay path/to/audio.wav      # same file through the streaming path
-uv run cw-glyph replay file.wav --compare-offline
-uv run cw-glyph live                          # real-time decode from the sound card
-uv run cw-glyph live --device blackhole      # e.g. WebSDR audio routed via BlackHole
-uv run cw-glyph devices                       # list audio inputs
+uv run cw-glyph decode path/to/audio.wav
 ```
 
-`live` needs the `sounddevice` extra (`uv sync --extra live`, included in
-`--extra dev`). Signal knobs (`--center-hz`, `--threshold`, `--dot-dash-split`,
-`--allowed-class-preset`, ...) are shared across subcommands; streaming knobs
-(`--squelch-ratio`, `--tail-guard-s`, ...) apply to `replay` and `live`.
+Auto-estimates the carrier, prints center/element count/speed, the decoded
+text, and the CER when a sibling `path/to/audio.txt` transcript exists:
+
+```text
+center_hz=592.2 elements=21 unit=68.5ms (~18 wpm)
+decoded: R QRL?
+reference: R QRL?
+CER=0.000 subs=0 ins=0 del=0 dist=0/5
+```
+
+### Replay a WAV through the streaming path
+
+```bash
+uv run cw-glyph replay path/to/audio.wav
+uv run cw-glyph replay path/to/audio.wav --compare-offline
+```
+
+Feeds the file block by block through the same decoder `live` uses. This is
+the regression tool for the streaming path: `--compare-offline` prints both
+CERs side by side.
+
+### Decode live from the sound card
+
+```bash
+uv run cw-glyph devices                   # list inputs; * marks the default
+uv run cw-glyph live                      # default input device
+uv run cw-glyph live --device blackhole   # device by index or name substring
+```
+
+`live` shows committed text plus a dim, still-revisable pending tail and a
+`[592 Hz, 18 wpm]` status; Ctrl-C stops and finalizes. Finalization latency is
+about one word gap + 0.8 s tail guard. To copy a WebSDR from the browser,
+route its audio into an input with BlackHole and pass `--device blackhole`.
+`live`/`devices` need the `sounddevice` extra (`uv sync --extra live`,
+included in `--extra dev`).
+
+### Common options
+
+Signal knobs are shared by all subcommands:
+
+```bash
+--center-hz 700               force the tone frequency (default: auto)
+--freq-min 400 --freq-max 900 carrier search band
+--bandpass-width-hz 100       receiver bandpass before the envelope
+--threshold 0.22              hysteresis high threshold
+--hysteresis-low 0.12         hysteresis low threshold
+--dot-dash-split 1.8          dah threshold in dot units
+--allowed-class-preset NAME   restrict output vocabulary, e.g. ham-copy
+--json-out out.json           (decode) save text and metrics
+```
+
+Streaming knobs apply to `replay` and `live`:
+
+```bash
+--block-ms 250                audio block size
+--update-interval-s 0.5       re-decode cadence
+--tail-guard-s 0.8            never commit this close to "now"
+--commit-gap-units 5.0        word gap that finalizes text
+--squelch-ratio 6.0           noise gate (p90/p20 envelope contrast); 0 = off
+```
 
 Streaming vs offline on the labelled corpora (2026-07-03): g3ses and FAV22 are
 at parity, g6pz is *better* streamed (0.189 vs 0.244) because the carrier and
-unit adapt locally.
+unit adapt locally. Only WebSDR still favors the dedicated
+`eval_websdr_beam.py` benchmark (plateau splitting).
 
 Note: `torch` is now an optional extra (`uv sync --extra cnn`) — the beam/CLI
 path is numpy+scipy only.
@@ -272,7 +328,10 @@ debugging, prefer `decode_beam.py --preview-out`.
 Use this decision table:
 
 ```text
-One normal WAV, no checkpoint:      decode_beam.py --auto-center
+One normal WAV, no checkpoint:      cw-glyph decode file.wav
+Real-time from the sound card:      cw-glyph live
+Streaming-path regression check:    cw-glyph replay file.wav --compare-offline
+List audio inputs:                  cw-glyph devices
 One WAV plus visual inspection:     decode_beam.py --preview-out ...
 WebSDR corpus:                      eval_websdr_beam.py livetests/websdr
 WebSDR visuals:                     eval_websdr_beam.py --preview-dir ...
@@ -281,15 +340,19 @@ Old CNN labelled evaluation:        eval_livetest.py checkpoint.pt corpus
 Old CNN visual segmentation view:   preview_wav_decode.py checkpoint.pt wav
 ```
 
+`cw-glyph decode` and `scripts/decode_beam.py --auto-center` run the same
+pipeline with the same defaults; the script remains for the preview/JSON
+options it carries, the CLI is the everyday form.
+
 ## 10. Current Corpus Baselines
 
-Recent local beam/timing measurements:
+Recent local beam/timing measurements (offline | streaming replay, 2026-07-03):
 
 ```text
-FAV22:  CER 0.009
-g3ses:  CER 0.120
-g6pz:   CER 0.244
-WebSDR: CER 0.263 with carrier tracking
+FAV22:  CER 0.009 | 0.009
+g3ses:  CER 0.120 | 0.120
+g6pz:   CER 0.244 | 0.189
+WebSDR: CER 0.263 (eval_websdr_beam.py with tracking) | 0.301 streamed
 ```
 
 Interpretation:
@@ -297,7 +360,9 @@ Interpretation:
 - FAV22 is almost solved and is an anti-regression set.
 - g3ses is reasonably clean and useful for anti-regression.
 - g6pz is difficult; use it as a stress test, not as the main tuning truth.
-- WebSDR requires carrier tracking; a single global center is not enough.
+  Streaming beats offline here because carrier and unit adapt locally.
+- WebSDR requires carrier tracking; a single global center is not enough, and
+  the plateau-splitting benchmark still beats the streaming carrier median.
 
 ## 11. Recommended Next Data
 
