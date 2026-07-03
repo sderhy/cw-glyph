@@ -45,7 +45,11 @@ class BeamConfig:
     dot_dash_split: float = 1.8  # element is a dah when duration >= this * unit
     max_elements_per_char: int = 8  # longest valid glyph (<HH> = 8 dits)
     char_cost: float = 0.0  # optional MDL prior: penalty per emitted character
-    boundary_threshold: float = 2.0  # gap units separating intra-element from char gap
+    # 1.7 (not the nominal 3-vs-1 midpoint of 2.0) because real operators
+    # compress inter-character gaps relative to their unit, especially at
+    # contest speed: 2.0 merged "5NN" into "5C" at 29 wpm, and 1.7 also cut
+    # g3ses CER 0.120 -> 0.086 (g6pz +0.007, FAV22 flat). See 2026-07-03 handoff.
+    boundary_threshold: float = 1.7  # gap units separating intra-element from char gap
     w_internal: float = 1.0  # penalty per unit a kept-internal gap exceeds threshold
     w_boundary: float = 1.0  # penalty per unit a boundary gap is below threshold
     word_gap_units: float = 5.0  # boundary gap >= this emits a word space

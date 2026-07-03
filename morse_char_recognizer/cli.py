@@ -72,6 +72,7 @@ def _add_signal_args(parser: argparse.ArgumentParser) -> None:
     group.add_argument("--threshold", type=float, default=0.22)
     group.add_argument("--hysteresis-low", type=float, default=0.12)
     group.add_argument("--dot-dash-split", type=float, default=1.8)
+    group.add_argument("--boundary-threshold", type=float, default=1.7)
     group.add_argument("--allowed-class-preset", choices=tuple(CLASS_PRESETS), default=None)
     group.add_argument("--allowed-classes", default=None)
 
@@ -105,7 +106,11 @@ def _beam_config(args: argparse.Namespace) -> BeamConfig:
         allowed = parse_class_spec(
             args.allowed_classes, preset=args.allowed_class_preset or "basic"
         )
-    return BeamConfig(dot_dash_split=args.dot_dash_split, allowed_tokens=allowed)
+    return BeamConfig(
+        dot_dash_split=args.dot_dash_split,
+        boundary_threshold=args.boundary_threshold,
+        allowed_tokens=allowed,
+    )
 
 
 def _stream_config(args: argparse.Namespace) -> StreamConfig:
