@@ -84,12 +84,57 @@ uv run cw-glyph devices
   this commit run `uv sync --extra dev` (or `--extra cnn`) to keep torch.
 - `uv tool install .` would give a global `cw-glyph`; not done this session.
 
+## Addendum (same day): G15 migration, IC-7300 live copy, boundary fix
+
+The session continued past the CLI work:
+
+### Migration to the G15 PC (WSL2) — the new dev machine
+
+- RunPod pod dropped (no GPU workload remains; delete the /workspace volume
+  in the RunPod console too, it bills even when stopped).
+- G15 clone synced to origin/main; 572 MB of git-ignored data transferred by
+  rsync (`livetests/` 456 MB, `outputs/` 91 MB, `HANDOFF.md`).
+- Validation on G15: 103 tests pass, `replay C8.wav --compare-offline` CER
+  identical to the Mac (0.080).
+- WSL2 audio for `cw-glyph live` needed two user-level fixes (documented for
+  when they break): `~/.asoundrc` with `pcm.!default pulse`, and symlinks of
+  `/usr/lib/x86_64-linux-gnu/alsa-lib/libasound_module_{pcm,ctl,conf}_pulse.so`
+  into `~/mambaforge/lib/alsa-lib/` (the venv loads mambaforge's libasound,
+  which looks for plugins in its own prefix).
+
+### IC-7300 as live source — works end to end
+
+- The rig enumerates on Windows as `USB Audio CODEC` (VID 08BB/PID 2901) plus
+  a CP210x CAT serial on COM3 (`IC-7300_03011265`). Set the codec as the
+  Windows *default* recording device: WSLg's `RDPSource` follows it.
+- Live pileup copy at 29 wpm decoded real traffic. First real sample kept at
+  `livetests/ic7300/pileup1.wav` on G15 (no transcript yet).
+- Narrowing `--bandpass-width-hz` below 100 did not help pileup copy (filter
+  ringing merges elements and breaks the unit histogram at 60 Hz).
+
+### boundary_threshold 2.0 -> 1.7 (`66b21c2`) — found by ear
+
+Serge heard `PG4M 5NN` where the decoder wrote `PG4M5C`: at contest spacing
+the two `N`s of `5NN` (`-. -.`) merged into `C` (`-.-.`). Operators compress
+inter-character gaps relative to their unit, so the nominal 2.0 midpoint was
+too high. 1.7 fixes it and measurably improves the corpora:
+
+```text
+g3ses:  0.120 -> 0.086 offline (0.087 streamed)
+g6pz:   0.183 streamed (0.251 offline; stress corpus, acceptable)
+FAV22:  flat 0.009
+```
+
+`--boundary-threshold` is exposed in the CLI. At 1.5, g6pz degrades (0.278):
+do not go lower without a sweep.
+
 ## Recommended next steps
 
-1. Route a WebSDR into `cw-glyph live` via BlackHole and copy a real QSO
-   end to end; tune `--squelch-ratio` / band limits on that experience.
-2. The 2026-07-02 recommendation stands: collect new 20-60 s labelled samples
-   with transcripts checked while listening; g6pz stays a stress test.
-3. `scripts/report_beam_errors.py` (per-error PNG report) is still unbuilt and
-   still the right tool for the remaining substitution errors.
-4. GUI later, per user decision; CLI first.
+1. Work happens on G15 now. Record more IC-7300 samples (fast ops are gold)
+   and transcribe while listening — `livetests/ic7300/` is started.
+2. `scripts/report_beam_errors.py` (per-error PNG report) is still unbuilt and
+   is the right tool for residual substitutions like `PG5M` vs `PG4M`.
+3. Pileup handling is a multi-carrier problem: detect N spectral peaks, run
+   one StreamingDecoder per peak. Good future session.
+4. CAT on COM3 opens frequency readout (e.g. `14.017 MHz` in the live status).
+5. GUI later, per user decision; CLI first.
