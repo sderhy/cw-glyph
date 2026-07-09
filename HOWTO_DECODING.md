@@ -114,6 +114,21 @@ uv run cw-glyph decode path/to/audio.wav \
   --local-unit
 ```
 
+On the first 20 labelled IC-7300 snippets, this timing-only profile is much
+better than the parked CNN paths:
+
+```text
+beam, boundary=1.7                 CER=0.325
+beam, boundary=1.4                 CER=0.285
+beam, boundary=1.4 + local-unit    CER=0.113
+CNN-in-beam, best checked weight   CER=0.284
+old segmented glyph CNN            CER=0.693-0.704
+```
+
+Interpretation: the current IC-7300 errors are dominated by timing, compressed
+operator spacing, segmentation, and local speed changes. Retraining or folding
+in the current CNN does not address those failure modes yet.
+
 Streaming knobs apply to `replay` and `live`:
 
 ```bash
