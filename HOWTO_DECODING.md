@@ -54,6 +54,37 @@ route its audio into an input with BlackHole and pass `--device blackhole`.
 `live`/`devices` need the `sounddevice` extra (`uv sync --extra live`,
 included in `--extra dev`).
 
+### Record one labelled corpus snippet
+
+```bash
+uv run cw-glyph record livetests/ic7300 --device "USB Audio CODEC"
+```
+
+The command starts an interactive recording session:
+
+```text
+idle: Space/Enter starts a snippet
+recording: Space/Enter stops it
+review: S saves, D discards
+Q or Ctrl-C leaves the app
+```
+
+Nothing is written until you press `S`, which keeps bad samples out of the
+corpus. Saved snippets get a timestamped `*.wav`/`*.txt` pair in the output
+directory. The `.txt` file is one line, suitable for `cat *.txt >> allfiles.txt`:
+
+```text
+20260708-223910 : Q CQ TOR DE EA2EXF EA2EXF TEST PSE K
+```
+
+Useful options:
+
+```bash
+--max-duration-s 60          safety cap for one snippet
+--transcript empty           write an empty .txt instead of auto decode
+--center-hz 700              force decoder carrier when known
+```
+
 ### Common options
 
 Signal knobs are shared by all subcommands:

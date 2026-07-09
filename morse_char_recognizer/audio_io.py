@@ -23,3 +23,16 @@ def read_wav_mono(path: str | Path) -> tuple[int, np.ndarray]:
     if max_abs > 0:
         x = x / max_abs
     return int(sample_rate), x.astype(np.float32, copy=False)
+
+
+def write_wav_mono(path: str | Path, sample_rate: int, audio: np.ndarray) -> None:
+    """Write normalized float mono audio as a 16-bit PCM WAV file."""
+    if sample_rate <= 0:
+        raise ValueError(f"sample_rate must be positive, got {sample_rate}")
+    x = np.asarray(audio, dtype=np.float32).reshape(-1)
+    if x.size == 0:
+        pcm = np.zeros(0, dtype=np.int16)
+    else:
+        x = np.clip(x, -1.0, 1.0)
+        pcm = np.round(x * np.iinfo(np.int16).max).astype(np.int16)
+    wavfile.write(path, sample_rate, pcm)

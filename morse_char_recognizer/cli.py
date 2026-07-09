@@ -5,17 +5,25 @@ Subcommands:
 - ``decode``  one WAV file through the offline beam/timing decoder;
 - ``replay``  one WAV file through the streaming decoder, block by block;
 - ``live``    real-time decode from a sound card input (needs sounddevice);
+- ``record``  interactively capture WAV + transcript pairs;
 - ``devices`` list audio input devices.
 """
 
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import json
+import queue
+import select
 import sys
+import termios
+import tty
 from pathlib import Path
 
-from .audio_io import read_wav_mono
+import numpy as np
+
+from .audio_io import read_wav_mono, write_wav_mono
 from .beam_decode import BeamConfig, beam_decode_audio
 from .classes import CLASS_PRESETS, parse_class_spec
 from .live import compare_text, default_label_path, estimate_carrier_hz, read_label
@@ -31,6 +39,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_replay(args)
     if args.command == "live":
         return _cmd_live(args)
+    if args.command == "record":
+        return _cmd_record(args)
     if args.command == "devices":
         return _cmd_devices()
     raise AssertionError(f"unhandled command {args.command!r}")
@@ -58,6 +68,16 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     live.add_argument("--sample-rate", type=int, default=None, help="default: device rate")
     _add_signal_args(live)
     _add_stream_args(live)
+
+    record = sub.add_parser("record", help="interactively record WAV + TXT pairs")
+    record.add_argument("out_dir", nargs="?", default="livetests/ic7300")
+    record.add_argument("--device", default=None, help="input device index or name substring")
+    record.add_argument("--sample-rate", type=int, default=None, help="default: device rate")
+    record.add_argument("--prefix", default=None, help="default: timestamp, e.g. 20260708-153000")
+    record.add_argument("--transcript", choices=["auto", "empty"], default="auto")
+    record.add_argument("--max-duration-s", type=float, default=60.0)
+    _add_signal_args(record)
+    _add_stream_args(record)
 
     sub.add_parser("devices", help="list audio input devices")
     return parser.parse_args(argv)
@@ -235,26 +255,151 @@ def _cmd_live(args: argparse.Namespace) -> int:
     renderer = _LineRenderer()
     print(
         f"listening on '{device_info['name']}' at {sample_rate} Hz "
-        f"(band {args.freq_min:.0f}-{args.freq_max:.0f} Hz) — Ctrl-C to stop"
+        f"(band {args.freq_min:.0f}-{args.freq_max:.0f} Hz) — press q or Ctrl-C to stop"
     )
     blocksize = max(1, int(args.block_ms / 1000.0 * sample_rate))
     try:
-        with sounddevice.InputStream(
-            device=device,
-            channels=1,
-            samplerate=sample_rate,
-            blocksize=blocksize,
-            dtype="float32",
-            callback=_callback,
+        with (
+            _KeyboardQuitter() as keyboard,
+            sounddevice.InputStream(
+                device=device,
+                channels=1,
+                samplerate=sample_rate,
+                blocksize=blocksize,
+                dtype="float32",
+                callback=_callback,
+            ),
         ):
             while True:
                 decoder.feed(blocks.get())
                 renderer.render(decoder)
+                if keyboard.requested():
+                    break
     except KeyboardInterrupt:
         pass
     decoder.flush()
     renderer.finish(decoder)
     return 0
+
+
+def _cmd_record(args: argparse.Namespace) -> int:
+    try:
+        import sounddevice
+    except ImportError:
+        print(
+            "sounddevice is required for recording.\n"
+            "Install it with: uv sync --extra live  (or: pip install 'cw-glyph[live]')",
+            file=sys.stderr,
+        )
+        return 1
+
+    device = _resolve_device(sounddevice, args.device)
+    device_info = sounddevice.query_devices(device, "input")
+    sample_rate = args.sample_rate or int(device_info["default_samplerate"])
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    blocks: queue.Queue = queue.Queue()
+
+    def _callback(indata, _frames, _time, status) -> None:
+        if status:
+            print(f"\n[audio] {status}", file=sys.stderr)
+        blocks.put(indata[:, 0].copy())
+
+    blocksize = max(1, int(args.block_ms / 1000.0 * sample_rate))
+    print(
+        f"recording session on '{device_info['name']}' at {sample_rate} Hz\n"
+        "idle: press Space/Enter to start; q or Ctrl-C to quit"
+    )
+
+    chunks: list = []
+    recorded_samples = 0
+    state = "idle"
+    sample_index = 0
+    try:
+        with (
+            _KeyboardQuitter() as keyboard,
+            sounddevice.InputStream(
+                device=device,
+                channels=1,
+                samplerate=sample_rate,
+                blocksize=blocksize,
+                dtype="float32",
+                callback=_callback,
+            ),
+        ):
+            while True:
+                block = blocks.get()
+                key = keyboard.read_key()
+
+                if state == "idle":
+                    if key in {"q", "\x03"}:
+                        print("bye")
+                        return 0
+                    if key in {" ", "\r", "\n"}:
+                        _drain_queue(blocks)
+                        chunks = []
+                        recorded_samples = 0
+                        state = "recording"
+                        sample_index += 1
+                        print(f"recording #{sample_index}; Space/Enter to stop, q to quit")
+                    continue
+
+                if state == "recording":
+                    chunks.append(block.copy())
+                    recorded_samples += block.size
+                    duration_s = recorded_samples / sample_rate
+                    _render_recording_status(duration_s, args.max_duration_s)
+                    stop = key in {" ", "\r", "\n"}
+                    quit_after = key in {"q", "\x03"}
+                    if duration_s >= args.max_duration_s:
+                        stop = True
+                        print("\nmax duration reached")
+                    if not stop and not quit_after:
+                        continue
+
+                    audio = _concat_chunks(chunks)
+                    print("\ndecoding...")
+                    decoded = ""
+                    if args.transcript == "auto":
+                        decoded = _decode_recorded_snippet(args, audio, sample_rate)
+                    print(f"decoded: {decoded}" if decoded else "decoded: <empty>")
+                    state = "review"
+
+                if state == "review":
+                    if key in {"q", "\x03"}:
+                        print("discarded; bye")
+                        return 0
+                    choice = key
+                    while choice not in {"s", "S", "d", "D", "q", "Q", "\x03"}:
+                        print("[S] save / [D] discard / [Q] quit")
+                        choice = keyboard.wait_key()
+                    if choice in {"q", "Q", "\x03"}:
+                        print("discarded; bye")
+                        return 0
+                    if choice in {"s", "S"}:
+                        wav_path, txt_path = _recording_paths(
+                            out_dir, _recording_prefix(args.prefix, sample_index)
+                        )
+                        write_wav_mono(wav_path, sample_rate, audio)
+                        transcript = decoded if args.transcript == "auto" else ""
+                        txt_path.write_text(
+                            _format_recording_label(wav_path.stem, transcript),
+                            encoding="utf-8",
+                        )
+                        print(
+                            f"saved {wav_path} ({len(audio) / sample_rate:.1f}s)\n"
+                            f"saved {txt_path}"
+                        )
+                    else:
+                        print("discarded")
+                    _drain_queue(blocks)
+                    chunks = []
+                    recorded_samples = 0
+                    state = "idle"
+                    print("idle: press Space/Enter to start; q or Ctrl-C to quit")
+    except KeyboardInterrupt:
+        print("\nbye")
+        return 130
 
 
 def _cmd_devices() -> int:
@@ -292,6 +437,106 @@ def _resolve_device(sounddevice, spec: str | None):
     if not matches:
         raise SystemExit(f"no input device matching {spec!r}; run: cw-glyph devices")
     return matches[0]
+
+
+def _recording_paths(out_dir: Path, prefix: str | None) -> tuple[Path, Path]:
+    stem = prefix or dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    wav_path = out_dir / f"{stem}.wav"
+    txt_path = out_dir / f"{stem}.txt"
+    if not wav_path.exists() and not txt_path.exists():
+        return wav_path, txt_path
+    for index in range(2, 1000):
+        candidate = f"{stem}-{index:03d}"
+        wav_path = out_dir / f"{candidate}.wav"
+        txt_path = out_dir / f"{candidate}.txt"
+        if not wav_path.exists() and not txt_path.exists():
+            return wav_path, txt_path
+    raise SystemExit(f"could not find an unused filename under {out_dir}")
+
+
+def _recording_prefix(prefix: str | None, sample_index: int) -> str | None:
+    if prefix is None:
+        return None
+    return f"{prefix}-{sample_index:03d}"
+
+
+def _format_recording_label(stem: str, transcript: str) -> str:
+    return f"{stem} : {transcript.strip()}\n"
+
+
+def _concat_chunks(chunks: list[np.ndarray]) -> np.ndarray:
+    if not chunks:
+        return np.zeros(0, dtype=np.float32)
+    return np.concatenate(chunks).astype(np.float32, copy=False)
+
+
+def _drain_queue(blocks: queue.Queue) -> None:
+    while True:
+        try:
+            blocks.get_nowait()
+        except queue.Empty:
+            return
+
+
+def _render_recording_status(duration_s: float, max_duration_s: float) -> None:
+    sys.stdout.write(f"\rrecording... {duration_s:5.1f}s / {max_duration_s:.0f}s")
+    sys.stdout.flush()
+
+
+def _decode_recorded_snippet(args: argparse.Namespace, audio, sample_rate: int) -> str:
+    if audio.size == 0:
+        return ""
+    center = args.center_hz
+    if center is None:
+        center = estimate_carrier_hz(audio, sample_rate, args.freq_min, args.freq_max)
+    decoded, _regions, _unit = beam_decode_audio(
+        audio,
+        sample_rate,
+        segment_config=_segment_config(args, center),
+        beam_config=_beam_config(args),
+    )
+    return decoded
+
+
+class _KeyboardQuitter:
+    """Non-blocking single-key reader for interactive commands."""
+
+    def __init__(self) -> None:
+        self._enabled = False
+        self._old_attrs = None
+
+    def __enter__(self):
+        if not sys.stdin.isatty():
+            return self
+        try:
+            self._old_attrs = termios.tcgetattr(sys.stdin)
+            tty.setcbreak(sys.stdin)
+            self._enabled = True
+        except termios.error:
+            self._enabled = False
+        return self
+
+    def __exit__(self, _exc_type, _exc, _tb) -> None:
+        if self._enabled and self._old_attrs is not None:
+            termios.tcsetattr(sys.stdin, termios.TCSADRAIN, self._old_attrs)
+
+    def read_key(self) -> str | None:
+        if not self._enabled:
+            return None
+        ready, _writable, _errors = select.select([sys.stdin], [], [], 0)
+        if not ready:
+            return None
+        return sys.stdin.read(1)
+
+    def wait_key(self) -> str:
+        if not self._enabled:
+            return sys.stdin.read(1)
+        select.select([sys.stdin], [], [])
+        return sys.stdin.read(1)
+
+    def requested(self) -> bool:
+        key = self.read_key()
+        return key is not None and key.lower() == "q"
 
 
 def _wpm(unit_ms: float) -> float:
