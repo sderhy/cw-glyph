@@ -96,8 +96,22 @@ Signal knobs are shared by all subcommands:
 --threshold 0.22              hysteresis high threshold
 --hysteresis-low 0.12         hysteresis low threshold
 --dot-dash-split 1.8          dah threshold in dot units
+--boundary-threshold 1.7      compressed inter-character gap threshold
+--word-gap-units 4.0          lower values insert more word spaces
+--local-unit                  re-estimate dot unit after long gaps
+--local-unit-split-gap-units 5.0
 --allowed-class-preset NAME   restrict output vocabulary, e.g. ham-copy
 --json-out out.json           (decode) save text and metrics
+```
+
+For IC-7300 contest-style copy with compressed character spacing and occasional
+speed changes, start with:
+
+```bash
+uv run cw-glyph decode path/to/audio.wav \
+  --boundary-threshold 1.4 \
+  --word-gap-units 4.0 \
+  --local-unit
 ```
 
 Streaming knobs apply to `replay` and `live`:

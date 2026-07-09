@@ -14,6 +14,7 @@ from morse_char_recognizer.live import (
     compare_text,
     estimate_carrier_track,
     normalize_copy_text,
+    read_label,
     slice_audio,
     tokenize_copy_text,
     window_starts,
@@ -31,6 +32,24 @@ def test_tokenize_copy_text_preserves_prosign_as_one_glyph() -> None:
     assert comparison.reference_length == 5
     assert comparison.hypothesis_length == 5
     assert comparison.substitutions == 1
+
+
+def test_read_label_uses_last_stem_prefixed_line(tmp_path) -> None:
+    label = tmp_path / "20260708-220840.txt"
+    label.write_text(
+        "20260708-220840 : E?? TA E\n"
+        "20260708-220840 : E?? I1HLP I1HL\n",
+        encoding="utf-8",
+    )
+
+    assert read_label(label) == "E?? I1HLP I1HL"
+
+
+def test_read_label_keeps_legacy_multiline_labels(tmp_path) -> None:
+    label = tmp_path / "legacy.txt"
+    label.write_text("CQ CQ\nDE TEST\n", encoding="utf-8")
+
+    assert read_label(label) == "CQ CQ DE TEST"
 
 
 def test_compare_text_uses_edit_distance_accuracy() -> None:

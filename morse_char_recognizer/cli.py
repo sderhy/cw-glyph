@@ -93,6 +93,9 @@ def _add_signal_args(parser: argparse.ArgumentParser) -> None:
     group.add_argument("--hysteresis-low", type=float, default=0.12)
     group.add_argument("--dot-dash-split", type=float, default=1.8)
     group.add_argument("--boundary-threshold", type=float, default=1.7)
+    group.add_argument("--word-gap-units", type=float, default=4.0)
+    group.add_argument("--local-unit", action="store_true")
+    group.add_argument("--local-unit-split-gap-units", type=float, default=5.0)
     group.add_argument("--allowed-class-preset", choices=tuple(CLASS_PRESETS), default=None)
     group.add_argument("--allowed-classes", default=None)
 
@@ -129,6 +132,8 @@ def _beam_config(args: argparse.Namespace) -> BeamConfig:
     return BeamConfig(
         dot_dash_split=args.dot_dash_split,
         boundary_threshold=args.boundary_threshold,
+        word_gap_units=args.word_gap_units,
+        local_unit_split_gap_units=args.local_unit_split_gap_units if args.local_unit else 0.0,
         allowed_tokens=allowed,
     )
 

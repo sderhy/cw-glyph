@@ -56,6 +56,8 @@ def _parse_args() -> argparse.Namespace:
     p.add_argument("--w-internal", type=float, default=1.0)
     p.add_argument("--w-boundary", type=float, default=1.0)
     p.add_argument("--word-gap-units", type=float, default=5.0)
+    p.add_argument("--local-unit", action="store_true")
+    p.add_argument("--local-unit-split-gap-units", type=float, default=5.0)
     p.add_argument("--allowed-class-preset", choices=tuple(CLASS_PRESETS), default=None)
     p.add_argument("--allowed-classes", default=None)
     p.add_argument("--json-out", default=None)
@@ -98,6 +100,7 @@ def main() -> None:
         w_internal=args.w_internal,
         w_boundary=args.w_boundary,
         word_gap_units=args.word_gap_units,
+        local_unit_split_gap_units=args.local_unit_split_gap_units if args.local_unit else 0.0,
         allowed_tokens=(
             parse_class_spec(args.allowed_classes, preset=args.allowed_class_preset)
             if args.allowed_class_preset is not None or args.allowed_classes is not None

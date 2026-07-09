@@ -227,7 +227,21 @@ def read_label(path: Path | None) -> str:
     """Read a label file as a single whitespace-normalized line."""
     if path is None or not path.exists():
         return ""
-    return " ".join(path.read_text(encoding="utf-8", errors="replace").split())
+    text = path.read_text(encoding="utf-8", errors="replace")
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    prefixed = [_strip_recording_label_prefix(line, path.stem) for line in lines]
+    labelled = [line for line in prefixed if line is not None]
+    if labelled:
+        return " ".join(labelled[-1].split())
+    return " ".join(text.split())
+
+
+def _strip_recording_label_prefix(line: str, stem: str) -> str | None:
+    """Return the text after ``stem :`` recording labels, or None."""
+    prefix = f"{stem} :"
+    if line.startswith(prefix):
+        return line[len(prefix) :].strip()
+    return None
 
 
 def normalize_copy_text(text: str) -> str:

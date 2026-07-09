@@ -17,7 +17,9 @@ the way a `min-segment-units` noise filter drops them.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+
+import numpy as np
 
 from .morse_table import INVERSE_PROSIGNS, INVERSE_TABLE
 from .segment import (
@@ -53,6 +55,7 @@ class BeamConfig:
     w_internal: float = 1.0  # penalty per unit a kept-internal gap exceeds threshold
     w_boundary: float = 1.0  # penalty per unit a boundary gap is below threshold
     word_gap_units: float = 5.0  # boundary gap >= this emits a word space
+    local_unit_split_gap_units: float = 0.0  # 0 disables chunk-local unit estimation
     prefer_letters: bool = True  # resolve dit/dah aliases to letters, not prosigns
     allowed_tokens: tuple[str, ...] | None = None  # optional decode vocabulary
 
@@ -215,6 +218,65 @@ def beam_decode_regions(
     return "".join(parts).strip()
 
 
+def beam_decode_regions_local_units(
+    regions: list[Region],
+    unit_samples: int,
+    sample_rate: int,
+    segment_config: SegmentConfig,
+    config: BeamConfig,
+) -> str:
+    """Decode regions after re-estimating the Morse unit in long-gap chunks."""
+    if config.local_unit_split_gap_units <= 0 or unit_samples <= 0:
+        return beam_decode_regions(regions, unit_samples, config)
+
+    if not regions:
+        return ""
+    split_gap = config.local_unit_split_gap_units * unit_samples
+    chunks: list[list[Region]] = []
+    start = 0
+    for index in range(len(regions) - 1):
+        gap = regions[index + 1].start - regions[index].end
+        if gap >= split_gap:
+            chunks.append(regions[start : index + 1])
+            start = index + 1
+    chunks.append(regions[start:])
+
+    local_config = replace(config, local_unit_split_gap_units=0.0)
+    parts: list[str] = []
+    for chunk in chunks:
+        local_unit = _estimate_local_unit_samples(chunk, sample_rate, segment_config)
+        if local_unit <= 0:
+            local_unit = unit_samples
+        text = beam_decode_regions(chunk, local_unit, local_config)
+        if text:
+            parts.append(text)
+    return " ".join(parts).strip()
+
+
+def _estimate_local_unit_samples(
+    regions: list[Region],
+    sample_rate: int,
+    segment_config: SegmentConfig,
+) -> int:
+    """Estimate a local unit from the short-duration cluster of a chunk."""
+    if not regions:
+        return 0
+    durations = np.array([region.duration for region in regions], dtype=np.float32)
+    min_unit_ms = segment_config.min_unit_ms or 35.0
+    max_unit_ms = segment_config.max_unit_ms
+    if sample_rate > 0 and max_unit_ms > min_unit_ms > 0:
+        min_unit = min_unit_ms / 1000.0 * sample_rate
+        max_unit = max_unit_ms / 1000.0 * sample_rate
+        plausible = durations[(durations >= min_unit) & (durations <= max_unit)]
+        if plausible.size:
+            durations = plausible
+    if durations.size >= 3:
+        short = durations[durations <= np.percentile(durations, 45.0)]
+        if short.size >= 3:
+            return max(1, int(round(float(np.median(short)))))
+    return max(1, int(round(float(np.percentile(durations, 20.0)))))
+
+
 def beam_decode_audio(
     audio,
     sample_rate: int,
@@ -235,5 +297,12 @@ def beam_decode_audio(
             max_unit_ms=segment_config.max_unit_ms,
             histogram_bin_ms=segment_config.unit_histogram_bin_ms,
         )
-    text = beam_decode_regions(regions, unit_samples, beam_config)
+    beam_config = beam_config or BeamConfig()
+    text = beam_decode_regions_local_units(
+        regions,
+        unit_samples,
+        sample_rate,
+        segment_config,
+        beam_config,
+    )
     return text, regions, unit_samples

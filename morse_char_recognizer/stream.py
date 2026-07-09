@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .beam_decode import BeamConfig, beam_decode_regions
+from .beam_decode import BeamConfig, beam_decode_regions_local_units
 from .features import amplitude_envelope
 from .live import estimate_carrier_hz
 from .segment import Region, SegmentConfig, detect_active_regions, estimate_unit_samples
@@ -145,7 +145,13 @@ class StreamingDecoder:
         else:
             # Region coordinates may predate the trim below, but the decode only
             # uses durations and gaps, so it stays valid.
-            self.state.pending = beam_decode_regions(regions[cut:], unit, self.beam_config)
+            self.state.pending = beam_decode_regions_local_units(
+                regions[cut:],
+                unit,
+                self.sample_rate,
+                self.segment_config,
+                self.beam_config,
+            )
         if 0 < cut < len(regions):
             boundary_gap = regions[cut].start - regions[cut - 1].end
             self._next_separator = " " if boundary_gap >= config.commit_gap_units * unit else ""
@@ -254,7 +260,13 @@ class StreamingDecoder:
         return 0
 
     def _commit(self, regions: list[Region], unit: int) -> str:
-        text = beam_decode_regions(regions, unit, self.beam_config)
+        text = beam_decode_regions_local_units(
+            regions,
+            unit,
+            self.sample_rate,
+            self.segment_config,
+            self.beam_config,
+        )
         if not text:
             return ""
         if self.state.committed:

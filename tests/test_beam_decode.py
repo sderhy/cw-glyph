@@ -1,8 +1,13 @@
 """Tests for the element-level beam/DP Morse decoder."""
 
-from morse_char_recognizer.beam_decode import BeamConfig, beam_decode_regions, enumerate_valid_spans
+from morse_char_recognizer.beam_decode import (
+    BeamConfig,
+    beam_decode_regions,
+    beam_decode_regions_local_units,
+    enumerate_valid_spans,
+)
 from morse_char_recognizer.morse_table import MORSE_TABLE
-from morse_char_recognizer.segment import Region
+from morse_char_recognizer.segment import Region, SegmentConfig
 
 UNIT = 100  # samples per dit
 
@@ -97,3 +102,25 @@ def test_allowed_tokens_restrict_decode_vocabulary():
         max_elements_per_char=8,
         allowed_tokens=ham_copy,
     )
+
+
+def test_local_unit_decodes_speed_change_after_long_gap():
+    slow = regions_from_text("YDK", unit=120, word_gap_units=7.0)
+    fast = regions_from_text("DK2FG", unit=45, word_gap_units=7.0)
+    offset = slow[-1].end + 6 * 120
+    shifted_fast = [Region(region.start + offset, region.end + offset) for region in fast]
+    regions = slow + shifted_fast
+
+    text = beam_decode_regions_local_units(
+        regions,
+        120,
+        sample_rate=1000,
+        segment_config=SegmentConfig(min_unit_ms=25.0, max_unit_ms=160.0),
+        config=BeamConfig(
+            boundary_threshold=1.4,
+            word_gap_units=4.0,
+            local_unit_split_gap_units=5.0,
+        ),
+    )
+
+    assert text == "YDK DK2FG"
