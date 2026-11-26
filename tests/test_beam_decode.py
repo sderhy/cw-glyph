@@ -152,3 +152,11 @@ def test_qso_vocabulary_splits_squeezed_letters_instead_of_accents():
         regions = _regions_with_gaps(word, gaps)
         assert beam_decode_regions(regions, UNIT, BeamConfig()) != word  # full table merges
         assert beam_decode_regions(regions, UNIT, qso) == word
+
+
+def test_qso_vocabulary_keeps_the_apostrophe():
+    from morse_char_recognizer.classes import CLASS_PRESETS
+
+    regions = regions_from_text("IT'S")
+    qso = BeamConfig(allowed_tokens=CLASS_PRESETS["qso"])
+    assert beam_decode_regions(regions, UNIT, qso) == "IT'S"

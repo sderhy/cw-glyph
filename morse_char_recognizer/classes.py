@@ -33,8 +33,10 @@ DEFAULT_CLASSES = BASIC_CLASSES
 # whose code is the concatenation of two common letters, because a squeezed
 # inter-letter gap then merges them silently: U+I = É (BUILDING -> BÉLDING),
 # W+A = À (WATTS -> ÀTTS), A+S = &, P+N = @ ... Excluding them forces the beam
-# search to split at the widest gap instead.
-QSO_CLASSES: tuple[str, ...] = (*HAM_COPY_CLASSES, "<KN>", "<BK>")
+# search to split at the widest gap instead. The apostrophe (.----.) stays: its
+# splits (1+E, J+N, E+9...) are rare pairs, while dropping it turned every
+# real ' into 1E or JN.
+QSO_CLASSES: tuple[str, ...] = (*HAM_COPY_CLASSES, "'", "<KN>", "<BK>")
 
 CLASS_PRESETS: dict[str, tuple[str, ...]] = {
     "basic": BASIC_CLASSES,
