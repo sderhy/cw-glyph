@@ -142,11 +142,11 @@ def _regions_with_gaps(word: str, gaps: list[float]) -> list[Region]:
 
 
 def test_qso_vocabulary_splits_squeezed_letters_instead_of_accents():
-    """A short U-I gap must give BUILDING, not BÉLDING (W-A: WATTS, not ÀTTS)."""
+    """A short U-I gap must give BUILDING, not BÉLDING (WATTS not ÀTTS, HAVE not HA<SN>)."""
     from morse_char_recognizer.classes import CLASS_PRESETS
 
     qso = BeamConfig(allowed_tokens=CLASS_PRESETS["qso"])
-    for word, short in (("BUILDING", 1), ("WATTS", 0)):
+    for word, short in (("BUILDING", 1), ("WATTS", 0), ("HAVE", 2)):
         gaps = [2.6] * (len(word) - 1)
         gaps[short] = 1.3
         regions = _regions_with_gaps(word, gaps)

@@ -35,8 +35,14 @@ DEFAULT_CLASSES = BASIC_CLASSES
 # W+A = À (WATTS -> ÀTTS), A+S = &, P+N = @ ... Excluding them forces the beam
 # search to split at the widest gap instead. The apostrophe (.----.) stays: its
 # splits (1+E, J+N, E+9...) are rare pairs, while dropping it turned every
-# real ' into 1E or JN.
-QSO_CLASSES: tuple[str, ...] = (*HAM_COPY_CLASSES, "'", "<KN>", "<BK>")
+# real ' into 1E or JN. <SN> (...-.) goes too: it is V+E, I+R and E+F, which
+# turned I HAVE into I HA<SN> and would eat SIR, VERY, FIRST...
+QSO_CLASSES: tuple[str, ...] = (
+    *(token for token in HAM_COPY_CLASSES if token != "<SN>"),
+    "'",
+    "<KN>",
+    "<BK>",
+)
 
 CLASS_PRESETS: dict[str, tuple[str, ...]] = {
     "basic": BASIC_CLASSES,
