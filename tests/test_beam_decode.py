@@ -124,3 +124,31 @@ def test_local_unit_decodes_speed_change_after_long_gap():
     )
 
     assert text == "YDK DK2FG"
+
+
+def _regions_with_gaps(word: str, gaps: list[float]) -> list[Region]:
+    pos = 0
+    regions: list[Region] = []
+    for ci, ch in enumerate(word):
+        if ci > 0:
+            pos += int(gaps[ci - 1] * UNIT)
+        for ei, sym in enumerate(MORSE_TABLE[ch]):
+            if ei > 0:
+                pos += UNIT
+            duration = (3 if sym == "-" else 1) * UNIT
+            regions.append(Region(pos, pos + duration))
+            pos += duration
+    return regions
+
+
+def test_qso_vocabulary_splits_squeezed_letters_instead_of_accents():
+    """A short U-I gap must give BUILDING, not BÉLDING (W-A: WATTS, not ÀTTS)."""
+    from morse_char_recognizer.classes import CLASS_PRESETS
+
+    qso = BeamConfig(allowed_tokens=CLASS_PRESETS["qso"])
+    for word, short in (("BUILDING", 1), ("WATTS", 0)):
+        gaps = [2.6] * (len(word) - 1)
+        gaps[short] = 1.3
+        regions = _regions_with_gaps(word, gaps)
+        assert beam_decode_regions(regions, UNIT, BeamConfig()) != word  # full table merges
+        assert beam_decode_regions(regions, UNIT, qso) == word

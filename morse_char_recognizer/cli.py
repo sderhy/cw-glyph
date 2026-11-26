@@ -97,7 +97,12 @@ def _add_signal_args(parser: argparse.ArgumentParser) -> None:
     group.add_argument("--word-gap-units", type=float, default=4.0)
     group.add_argument("--local-unit", action="store_true")
     group.add_argument("--local-unit-split-gap-units", type=float, default=5.0)
-    group.add_argument("--allowed-class-preset", choices=tuple(CLASS_PRESETS), default=None)
+    group.add_argument(
+        "--allowed-class-preset",
+        choices=(*CLASS_PRESETS, "full"),
+        default="qso",
+        help="output vocabulary (default: qso; 'full' = whole Morse table, incl. É/À)",
+    )
     group.add_argument("--allowed-classes", default=None)
 
 
@@ -126,9 +131,10 @@ def _segment_config(args: argparse.Namespace, center: float) -> SegmentConfig:
 
 def _beam_config(args: argparse.Namespace) -> BeamConfig:
     allowed = None
-    if args.allowed_class_preset is not None or args.allowed_classes is not None:
+    preset = args.allowed_class_preset
+    if args.allowed_classes is not None or preset not in (None, "full"):
         allowed = parse_class_spec(
-            args.allowed_classes, preset=args.allowed_class_preset or "basic"
+            args.allowed_classes, preset=preset if preset in CLASS_PRESETS else "basic"
         )
     return BeamConfig(
         dot_dash_split=args.dot_dash_split,

@@ -29,10 +29,17 @@ REAL_CLASSES: tuple[str, ...] = (
     *RUN_ON_CLASSES,
 )
 DEFAULT_CLASSES = BASIC_CLASSES
+# Live on-air copy (the `cw-glyph` CLI default). Leaves out the rare glyphs
+# whose code is the concatenation of two common letters, because a squeezed
+# inter-letter gap then merges them silently: U+I = É (BUILDING -> BÉLDING),
+# W+A = À (WATTS -> ÀTTS), A+S = &, P+N = @ ... Excluding them forces the beam
+# search to split at the widest gap instead.
+QSO_CLASSES: tuple[str, ...] = (*HAM_COPY_CLASSES, "<KN>", "<BK>")
 
 CLASS_PRESETS: dict[str, tuple[str, ...]] = {
     "basic": BASIC_CLASSES,
     "ham-copy": HAM_COPY_CLASSES,
+    "qso": QSO_CLASSES,
     "copy": COPY_CLASSES,
     "copy-prosign": COPY_PROSIGN_CLASSES,
     "real": REAL_CLASSES,

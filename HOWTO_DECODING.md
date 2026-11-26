@@ -100,7 +100,9 @@ Signal knobs are shared by all subcommands:
 --word-gap-units 4.0          lower values insert more word spaces
 --local-unit                  re-estimate dot unit after long gaps
 --local-unit-split-gap-units 5.0
---allowed-class-preset NAME   restrict output vocabulary, e.g. ham-copy
+--allowed-class-preset NAME   output vocabulary (default qso: no É/À/&/@...,
+                              which a squeezed letter gap would create from
+                              U+I, W+A...; 'full' = whole Morse table)
 --json-out out.json           (decode) save text and metrics
 ```
 
