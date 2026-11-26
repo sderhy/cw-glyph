@@ -16,6 +16,7 @@ import datetime as dt
 import json
 import queue
 import select
+import shutil
 import sys
 import termios
 import tty
@@ -552,10 +553,21 @@ def _wpm(unit_ms: float) -> float:
 class _LineRenderer:
     """Redraw committed + pending text on one terminal line, wrapping as needed."""
 
-    def __init__(self, width: int = 78) -> None:
-        self._width = width
+    def __init__(self, width: int | None = None) -> None:
+        self._fixed_width = width  # None: follow the terminal size on every redraw
         self._flushed = 0  # committed chars already printed on finished lines
         self._tty = sys.stdout.isatty()
+
+    def _budget(self) -> int:
+        """Visible columns the live line may use without wrapping.
+
+        "\\r\\x1b[K" only rewinds/clears the *last* physical row: if the live
+        line wraps, every redraw leaves the earlier rows behind, which floods
+        the terminal with copies of the same line. So the live line must
+        always stay strictly narrower than the terminal.
+        """
+        cols = self._fixed_width or shutil.get_terminal_size((80, 24)).columns
+        return max(20, cols - 1)
 
     def render(self, decoder: StreamingDecoder) -> None:
         committed = decoder.state.committed
@@ -566,17 +578,26 @@ class _LineRenderer:
                 self._flushed = len(committed)
             return
 
-        # Flush finished lines so the redraw only touches the last one.
-        while len(committed) - self._flushed > self._width:
-            chunk = committed[self._flushed : self._flushed + self._width]
+        budget = self._budget()
+        pending = decoder.state.pending
+        status = self._status(decoder)
+
+        # Pending text is not committed yet and may grow without bound (an
+        # operator who never leaves a word gap): show only its newest chars.
+        pending_room = max(0, budget - len(status) - 1)
+        if len(pending) > pending_room:
+            pending = "…" + pending[len(pending) - pending_room + 1 :] if pending_room > 1 else ""
+        extra = len(status) + (len(pending) + 1 if pending else 0)
+
+        # Flush finished committed lines until the live line fits the budget.
+        while len(committed) - self._flushed > max(0, budget - extra):
+            chunk = committed[self._flushed : self._flushed + budget]
             split = chunk.rfind(" ")
             split = split + 1 if split > 0 else len(chunk)
             sys.stdout.write("\r\x1b[K" + committed[self._flushed : self._flushed + split] + "\n")
             self._flushed += split
 
         tail = committed[self._flushed :]
-        pending = decoder.state.pending
-        status = self._status(decoder)
         line = tail
         if pending:
             line += ("\x1b[2m " if tail else "\x1b[2m") + pending + "\x1b[0m"
