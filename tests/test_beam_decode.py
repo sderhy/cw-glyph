@@ -160,3 +160,15 @@ def test_qso_vocabulary_keeps_the_apostrophe():
     regions = regions_from_text("IT'S")
     qso = BeamConfig(allowed_tokens=CLASS_PRESETS["qso"])
     assert beam_decode_regions(regions, UNIT, qso) == "IT'S"
+
+
+def test_kn_is_shown_as_prosign_not_parenthesis():
+    from morse_char_recognizer.classes import CLASS_PRESETS
+
+    regions = regions_from_text("F4HYY (")
+    assert beam_decode_regions(regions, UNIT, BeamConfig()) == "F4HYY <KN>"
+    qso = BeamConfig(allowed_tokens=CLASS_PRESETS["qso"])
+    assert beam_decode_regions(regions, UNIT, qso) == "F4HYY <KN>"
+    # a vocabulary that only knows "(" still gets it
+    paren = BeamConfig(allowed_tokens=(*"F4HY", "("))
+    assert beam_decode_regions(regions, UNIT, paren) == "F4HYY ("

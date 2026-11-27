@@ -77,9 +77,14 @@ def _lookup(
     return None
 
 
+# Prosigns shown even when ``prefer_letters`` is set: on the air -.--. is
+# always "over to you" (KN), practically never a literal "(".
+_PROSIGN_FIRST = frozenset({"<KN>"})
+
+
 def _lookup_candidates(pattern: str, *, prefer_letters: bool) -> list[str]:
     candidates: list[str | None]
-    if prefer_letters:
+    if prefer_letters and INVERSE_PROSIGNS.get(pattern) not in _PROSIGN_FIRST:
         candidates = [INVERSE_TABLE.get(pattern), INVERSE_PROSIGNS.get(pattern)]
     else:
         candidates = [INVERSE_PROSIGNS.get(pattern), INVERSE_TABLE.get(pattern)]
